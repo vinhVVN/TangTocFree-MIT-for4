@@ -8,8 +8,10 @@ import { textToBinaryStream } from '@/lib/encoder';
 import { calculateScore, ScoreResult } from '@/lib/scoring';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { sounds } from '@/lib/sounds';
+import { encrypt, decrypt, CipherType } from '@/lib/cipher';
 import BitButton from '@/components/BitButton';
 import BinaryDisplay from '@/components/BinaryDisplay';
+import { Lock, Unlock } from 'lucide-react';
 
 interface LeaderboardEntry extends ScoreResult {
   role: 'Sender' | 'Receiver';
@@ -21,8 +23,11 @@ export default function CompetitionPage() {
   const [gameState, setGameState] = useState<'IDLE' | 'COUNTDOWN' | 'PLAYING' | 'FINISHED'>('IDLE');
   const [countdown, setCountdown] = useState(3);
   const [timeLeft, setTimeLeft] = useState(300); // 5 minutes
-  const [message, setMessage] = useState('');
+  const [plaintext, setPlaintext] = useState('');
+  const [ciphertext, setCiphertext] = useState('');
   const [binaryStream, setBinaryStream] = useState('');
+  const [cipherType, setCipherType] = useState<CipherType>('Caesar');
+  const [cipherKey, setCipherKey] = useState<string | number>(3);
   
   // Sender specific
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -34,17 +39,27 @@ export default function CompetitionPage() {
   
   const [leaderboard, setLeaderboard] = useLocalStorage<LeaderboardEntry[]>('competition_leaderboard', []);
   const [finalResult, setFinalResult] = useState<ScoreResult | null>(null);
+  const [decodedPlaintext, setDecodedPlaintext] = useState('');
 
   const startCompetition = (selectedRole: 'Sender' | 'Receiver') => {
     setRole(selectedRole);
     setGameState('COUNTDOWN');
     setCountdown(3);
+    
     const msg = generateMessage('Hard');
-    setMessage(msg);
-    setBinaryStream(textToBinaryStream(msg));
+    const key = Math.floor(Math.random() * 25) + 1; // Always use Caesar for competition for now
+    const encrypted = encrypt(msg, { type: 'Caesar', key });
+    
+    setPlaintext(msg);
+    setCiphertext(encrypted);
+    setCipherKey(key);
+    setCipherType('Caesar');
+    setBinaryStream(textToBinaryStream(encrypted));
+    
     setCurrentIndex(0);
     setReceiverBitIndex(-1);
     setUserInput('');
+    setDecodedPlaintext('');
     setTimeLeft(300);
     setIsReceiverFinished(false);
   };
@@ -89,21 +104,20 @@ export default function CompetitionPage() {
   const finishGame = useCallback(() => {
     let result: ScoreResult;
     if (role === 'Sender') {
-      // In sender competition, we count how many bits were correctly sent
-      // For simplicity, let's just calculate based on progress
       const sentText = binaryStream.substring(0, currentIndex);
-      // This is a bit tricky, let's just use accuracy
       const accuracy = (currentIndex / binaryStream.length) * 100;
       result = {
         score: Math.round((currentIndex / binaryStream.length) * 150),
-        totalChars: message.length,
-        correctChars: Math.floor(message.length * (currentIndex / binaryStream.length)),
+        totalChars: plaintext.length,
+        correctChars: Math.floor(plaintext.length * (currentIndex / binaryStream.length)),
         accuracy,
         penalties: 0,
         isPerfect: currentIndex === binaryStream.length
       };
     } else {
-      result = calculateScore(message, userInput);
+      const decrypted = decrypt(userInput, { type: cipherType, key: cipherKey });
+      setDecodedPlaintext(decrypted);
+      result = calculateScore(plaintext, decrypted);
     }
 
     setFinalResult(result);
@@ -118,7 +132,7 @@ export default function CompetitionPage() {
     
     if (result.isPerfect) sounds.playSuccess();
     else sounds.playError();
-  }, [role, binaryStream, currentIndex, message, userInput, setLeaderboard]);
+  }, [role, binaryStream, currentIndex, plaintext, userInput, cipherType, cipherKey, setLeaderboard]);
 
   const handleSenderInput = (bit: '0' | '1') => {
     if (gameState !== 'PLAYING') return;
@@ -224,18 +238,53 @@ export default function CompetitionPage() {
           >
             {role === 'Sender' ? (
               <div className="space-y-12">
-                <div className="glass-card p-8 space-y-4">
-                  <span className="text-sm font-bold text-gray-500 uppercase">Transmit this Message</span>
-                  <div className="text-4xl font-mono tracking-widest text-center py-4">{message}</div>
-                  <BinaryDisplay binaryStream={binaryStream} currentIndex={currentIndex} />
+                <div className="grid md:grid-cols-2 gap-8">
+                  <div className="glass-card p-8 space-y-4">
+                    <span className="text-sm font-bold text-gray-500 uppercase flex items-center gap-2">
+                      <Unlock className="w-4 h-4" /> Plaintext
+                    </span>
+                    <div className="text-2xl font-mono text-center py-4 break-all">{plaintext}</div>
+                  </div>
+                  <div className="glass-card p-8 space-y-4 border-primary/20 bg-primary/5">
+                    <span className="text-sm font-bold text-primary uppercase flex items-center gap-2">
+                      <Lock className="w-4 h-4" /> Transmit Ciphertext ({cipherType} Key: {cipherKey})
+                    </span>
+                    <div className="text-3xl font-mono tracking-widest text-center py-4 break-all text-white">
+                      {ciphertext.split('').map((char, i) => {
+                        const charBinaryStart = i * 8;
+                        const isCurrent = currentIndex >= charBinaryStart && currentIndex < charBinaryStart + 8;
+                        const isCompleted = currentIndex >= charBinaryStart + 8;
+                        return (
+                          <span 
+                            key={i} 
+                            className={`${isCompleted ? 'text-primary' : isCurrent ? 'text-white underline decoration-primary decoration-4 underline-offset-8' : 'text-gray-600'}`}
+                          >
+                            {char === ' ' ? '␣' : char}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex justify-center gap-12">
-                  <BitButton bit="0" onClick={() => handleSenderInput('0')} shortcut="0" />
-                  <BitButton bit="1" onClick={() => handleSenderInput('1')} shortcut="1" />
+                
+                <div className="flex flex-col items-center gap-8">
+                  <BinaryDisplay binaryStream={binaryStream} currentIndex={currentIndex} />
+                  <div className="flex justify-center gap-12">
+                    <BitButton bit="0" onClick={() => handleSenderInput('0')} shortcut="0" />
+                    <BitButton bit="1" onClick={() => handleSenderInput('1')} shortcut="1" />
+                  </div>
                 </div>
               </div>
             ) : (
               <div className="space-y-12">
+                 <motion.div
+                    initial={{ opacity: 0, y: -10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="glass-card p-6 flex items-center justify-center gap-4 text-sm font-bold uppercase tracking-widest text-primary bg-primary/5 border-primary/20"
+                  >
+                    <Lock className="w-5 h-5" /> Decryption {cipherType} Key: <span className="text-2xl ml-2 text-white font-black">{cipherKey}</span>
+                  </motion.div>
+
                  <div className="glass-card p-12 flex flex-col items-center justify-center min-h-[350px] relative overflow-hidden">
                     <AnimatePresence mode="wait">
                       {receiverBitIndex === -1 ? (
@@ -286,15 +335,55 @@ export default function CompetitionPage() {
             animate={{ opacity: 1, scale: 1 }}
             className="space-y-8"
           >
-            <div className="glass-card p-12 text-center space-y-6">
+            <div className="glass-card p-12 text-center space-y-8">
               <div className="inline-flex p-4 bg-yellow-500/10 rounded-full">
                 <Medal className="w-16 h-16 text-yellow-500" />
               </div>
-              <h2 className="text-6xl font-black">{finalResult?.score} <span className="text-2xl text-gray-500">PTS</span></h2>
-              <div className="flex justify-center gap-12 text-xl">
-                <div><p className="text-gray-500">Accuracy</p><p className="font-bold">{finalResult?.accuracy.toFixed(1)}%</p></div>
-                <div><p className="text-gray-500">Role</p><p className="font-bold text-primary">{role}</p></div>
+              <div className="space-y-2">
+                <h2 className="text-6xl font-black">{finalResult?.score} <span className="text-2xl text-gray-500">PTS</span></h2>
+                <p className="text-gray-400 text-xl font-bold italic tracking-widest">RANK: {finalResult?.score === 150 ? 'S+' : finalResult?.score! > 130 ? 'A' : finalResult?.score! > 100 ? 'B' : 'C'}</p>
               </div>
+
+              <div className="grid md:grid-cols-2 gap-8 text-left py-4 border-y border-border/50">
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                      <Unlock className="w-3 h-3" /> Original Plaintext
+                    </h3>
+                    <p className="text-lg font-mono bg-white/5 p-3 rounded-lg break-all">{plaintext}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                      <Lock className="w-3 h-3" /> Targeted Ciphertext
+                    </h3>
+                    <p className="text-lg font-mono bg-white/5 p-3 rounded-lg break-all text-gray-400 italic">{ciphertext}</p>
+                  </div>
+                </div>
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-bold text-primary uppercase flex items-center gap-2">
+                      <Unlock className="w-3 h-3" /> Your Recovered Plaintext
+                    </h3>
+                    <p className={`text-lg font-mono bg-white/5 p-3 rounded-lg break-all ${finalResult?.isPerfect ? 'text-green-500' : 'text-red-500'}`}>
+                      {role === 'Receiver' ? decodedPlaintext : '(N/A for Sender)'}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                      <Lock className="w-3 h-3" /> Your Decoded Ciphertext
+                    </h3>
+                    <p className="text-lg font-mono bg-white/5 p-3 rounded-lg break-all text-gray-400">
+                      {role === 'Receiver' ? userInput : '(N/A for Sender)'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-center gap-12 text-xl">
+                <div><p className="text-gray-500 text-sm font-bold uppercase tracking-widest">Accuracy</p><p className="font-bold">{finalResult?.accuracy.toFixed(1)}%</p></div>
+                <div><p className="text-gray-500 text-sm font-bold uppercase tracking-widest">Role</p><p className="font-bold text-primary">{role}</p></div>
+              </div>
+
               <button 
                 onClick={() => setGameState('IDLE')}
                 className="px-12 py-4 bg-white/5 border border-border hover:bg-white/10 rounded-2xl font-bold text-xl transition-all"

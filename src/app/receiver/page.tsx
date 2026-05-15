@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, RotateCcw, Maximize2, Minimize2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Play, Pause, RotateCcw, Maximize2, Minimize2, CheckCircle2, AlertCircle, Lock, Unlock } from 'lucide-react';
 import { generateMessage, Difficulty } from '@/lib/generator';
 import { textToBinaryStream } from '@/lib/encoder';
 import { sounds } from '@/lib/sounds';
 import { calculateScore, ScoreResult } from '@/lib/scoring';
+import { encrypt, decrypt, CipherType } from '@/lib/cipher';
 
 const DIFFICULTY_SPEEDS = {
   Easy: 1000,
@@ -17,14 +18,19 @@ const DIFFICULTY_SPEEDS = {
 
 export default function ReceiverPage() {
   const [difficulty, setDifficulty] = useState<Difficulty>('Easy');
-  const [message, setMessage] = useState('');
+  const [plaintext, setPlaintext] = useState('');
+  const [ciphertext, setCiphertext] = useState('');
   const [binaryStream, setBinaryStream] = useState('');
+  const [cipherType, setCipherType] = useState<CipherType>('Caesar');
+  const [cipherKey, setCipherKey] = useState<string | number>(3);
+
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [userInput, setUserInput] = useState('');
   const [isFinished, setIsFinished] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [result, setResult] = useState<ScoreResult | null>(null);
+  const [decodedPlaintext, setDecodedPlaintext] = useState('');
   const [startTime, setStartTime] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
@@ -33,17 +39,24 @@ export default function ReceiverPage() {
 
   const reset = useCallback(() => {
     const msg = generateMessage(difficulty);
-    setMessage(msg);
-    setBinaryStream(textToBinaryStream(msg));
+    const key = cipherType === 'Caesar' ? Math.floor(Math.random() * 25) + 1 : 'KEY';
+    setCipherKey(key);
+    
+    const encrypted = encrypt(msg, { type: cipherType, key });
+    setPlaintext(msg);
+    setCiphertext(encrypted);
+    setBinaryStream(textToBinaryStream(encrypted));
+
     setCurrentIndex(-1);
     setIsPlaying(false);
     setUserInput('');
     setIsFinished(false);
     setResult(null);
+    setDecodedPlaintext('');
     setElapsed(0);
     setStartTime(null);
     if (intervalRef.current) clearInterval(intervalRef.current);
-  }, [difficulty]);
+  }, [difficulty, cipherType]);
 
   useEffect(() => {
     reset();
@@ -88,7 +101,10 @@ export default function ReceiverPage() {
   }, [isPlaying, startTime]);
 
   const handleSubmit = () => {
-    const res = calculateScore(message, userInput);
+    const decrypted = decrypt(userInput, { type: cipherType, key: cipherKey });
+    setDecodedPlaintext(decrypted);
+    
+    const res = calculateScore(plaintext, decrypted);
     setResult(res);
     setIsFinished(true);
     setIsPlaying(false);
@@ -115,9 +131,14 @@ export default function ReceiverPage() {
   return (
     <div ref={containerRef} className={`max-w-4xl mx-auto space-y-8 py-8 px-4 bg-background transition-all ${isFullscreen ? 'fixed inset-0 z-[200] flex flex-col justify-center max-w-none py-20' : ''}`}>
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-bold">Receiver Practice</h1>
-          <p className="text-gray-400">Decipher the bitstream in real-time.</p>
+        <div className="flex items-center gap-4">
+          <div className="p-3 bg-primary/10 rounded-2xl">
+            <Unlock className="w-8 h-8 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-4xl font-bold">Receiver Practice</h1>
+            <p className="text-gray-400">Decode binary stream and decrypt the message.</p>
+          </div>
         </div>
         {!isFinished && (
           <div className="flex items-center gap-2">
@@ -138,6 +159,16 @@ export default function ReceiverPage() {
           </div>
         )}
       </div>
+
+      {!isFinished && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass-card p-6 flex items-center justify-center gap-4 text-sm font-bold uppercase tracking-widest text-primary bg-primary/5 border-primary/20"
+        >
+          <Lock className="w-5 h-5" /> Decryption {cipherType} Key: <span className="text-2xl ml-2 text-white font-black">{cipherKey}</span>
+        </motion.div>
+      )}
 
       {!isFinished ? (
         <div className="space-y-8">
@@ -190,11 +221,11 @@ export default function ReceiverPage() {
           </div>
 
           <div className="space-y-4">
-            <label className="text-sm font-bold text-gray-500 uppercase tracking-widest">Your Decoding</label>
+            <label className="text-sm font-bold text-gray-500 uppercase tracking-widest">Type Decoded Ciphertext</label>
             <div className="flex gap-4">
               <input
                 type="text"
-                placeholder="Type the message here..."
+                placeholder="Decode binary here..."
                 className="flex-grow p-6 bg-white/5 border border-border rounded-xl text-3xl font-mono focus:ring-2 focus:ring-primary outline-none transition-all"
                 value={userInput}
                 onChange={(e) => setUserInput(e.target.value)}
@@ -204,9 +235,10 @@ export default function ReceiverPage() {
                 onClick={handleSubmit}
                 className="px-8 py-2 bg-primary hover:bg-blue-600 text-white rounded-xl font-bold text-xl shadow-lg transition-all"
               >
-                SUBMIT
+                DECRYPT
               </button>
             </div>
+            <p className="text-gray-500 text-sm text-center italic">After decoding the binary stream to ciphertext, the system will automatically use the key to show the final message.</p>
           </div>
         </div>
       ) : (
@@ -229,15 +261,35 @@ export default function ReceiverPage() {
           </div>
 
           <div className="grid md:grid-cols-2 gap-8 text-left py-8">
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold text-gray-500 uppercase">Original Message</h3>
-              <p className="text-2xl font-mono bg-white/5 p-4 rounded-lg break-all">{message}</p>
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                  <Unlock className="w-3 h-3" /> Original Plaintext
+                </h3>
+                <p className="text-xl font-mono bg-white/5 p-4 rounded-lg break-all">{plaintext}</p>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                  <Lock className="w-3 h-3" /> Targeted Ciphertext
+                </h3>
+                <p className="text-xl font-mono bg-white/5 p-4 rounded-lg break-all text-gray-400 italic">{ciphertext}</p>
+              </div>
             </div>
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold text-gray-500 uppercase">Your Input</h3>
-              <p className={`text-2xl font-mono bg-white/5 p-4 rounded-lg break-all ${result?.isPerfect ? 'text-green-500' : 'text-red-500'}`}>
-                {userInput || '(Empty)'}
-              </p>
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-primary uppercase flex items-center gap-2">
+                  <Unlock className="w-3 h-3" /> Your Recovered Plaintext
+                </h3>
+                <p className={`text-xl font-mono bg-white/5 p-4 rounded-lg break-all ${result?.isPerfect ? 'text-green-500' : 'text-red-500'}`}>
+                  {decodedPlaintext || '(Empty)'}
+                </p>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                  <Lock className="w-3 h-3" /> Your Decoded Ciphertext
+                </h3>
+                <p className="text-xl font-mono bg-white/5 p-4 rounded-lg break-all text-gray-400">{userInput || '(Empty)'}</p>
+              </div>
             </div>
           </div>
 
