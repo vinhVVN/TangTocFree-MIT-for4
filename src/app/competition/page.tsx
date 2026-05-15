@@ -238,32 +238,24 @@ export default function CompetitionPage() {
           >
             {role === 'Sender' ? (
               <div className="space-y-12">
-                <div className="grid md:grid-cols-2 gap-8">
-                  <div className="glass-card p-8 space-y-4">
-                    <span className="text-sm font-bold text-gray-500 uppercase flex items-center gap-2">
-                      <Unlock className="w-4 h-4" /> Plaintext
-                    </span>
-                    <div className="text-2xl font-mono text-center py-4 break-all">{plaintext}</div>
-                  </div>
-                  <div className="glass-card p-8 space-y-4 border-primary/20 bg-primary/5">
-                    <span className="text-sm font-bold text-primary uppercase flex items-center gap-2">
-                      <Lock className="w-4 h-4" /> Transmit Ciphertext ({cipherType} Key: {cipherKey})
-                    </span>
-                    <div className="text-3xl font-mono tracking-widest text-center py-4 break-all text-white">
-                      {ciphertext.split('').map((char, i) => {
-                        const charBinaryStart = i * 8;
-                        const isCurrent = currentIndex >= charBinaryStart && currentIndex < charBinaryStart + 8;
-                        const isCompleted = currentIndex >= charBinaryStart + 8;
-                        return (
-                          <span 
-                            key={i} 
-                            className={`${isCompleted ? 'text-primary' : isCurrent ? 'text-white underline decoration-primary decoration-4 underline-offset-8' : 'text-gray-600'}`}
-                          >
-                            {char === ' ' ? '␣' : char}
-                          </span>
-                        );
-                      })}
-                    </div>
+                <div className="glass-card p-8 space-y-4">
+                  <span className="text-sm font-bold text-gray-500 uppercase flex items-center gap-2">
+                    <Send className="w-4 h-4" /> Transmit Message
+                  </span>
+                  <div className="text-4xl font-mono tracking-widest text-center py-4 break-all text-white">
+                    {ciphertext.split('').map((char, i) => {
+                      const charBinaryStart = i * 8;
+                      const isCurrent = currentIndex >= charBinaryStart && currentIndex < charBinaryStart + 8;
+                      const isCompleted = currentIndex >= charBinaryStart + 8;
+                      return (
+                        <span 
+                          key={i} 
+                          className={`${isCompleted ? 'text-primary' : isCurrent ? 'text-white underline decoration-primary decoration-4 underline-offset-8' : 'text-gray-600'}`}
+                        >
+                          {char === ' ' ? '␣' : char}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
                 

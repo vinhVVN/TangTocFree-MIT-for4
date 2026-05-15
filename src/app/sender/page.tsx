@@ -2,21 +2,17 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, RotateCcw, Keyboard, ArrowRight, Lock, Unlock, Settings2 } from 'lucide-react';
+import { RefreshCw, RotateCcw, Keyboard, Send } from 'lucide-react';
 import { generateMessage, Difficulty } from '@/lib/generator';
 import { textToBinaryStream } from '@/lib/encoder';
 import { sounds } from '@/lib/sounds';
-import { encrypt, CipherOptions, CipherType } from '@/lib/cipher';
 import BinaryDisplay from '@/components/BinaryDisplay';
 import BitButton from '@/components/BitButton';
 
 export default function SenderPage() {
   const [difficulty, setDifficulty] = useState<Difficulty>('Easy');
-  const [plaintext, setPlaintext] = useState('');
-  const [ciphertext, setCiphertext] = useState('');
+  const [message, setMessage] = useState('');
   const [binaryStream, setBinaryStream] = useState('');
-  const [cipherType, setCipherType] = useState<CipherType>('Caesar');
-  const [cipherKey, setCipherKey] = useState<string | number>(3);
   
   const [currentIndex, setCurrentIndex] = useState(0);
   const [errorIndex, setErrorIndex] = useState<number | null>(null);
@@ -24,24 +20,19 @@ export default function SenderPage() {
   const [result, setResult] = useState<any>(null);
   const [startTime, setStartTime] = useState<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showVisualization, setShowVisualization] = useState(true);
 
   const reset = useCallback(() => {
     const msg = generateMessage(difficulty);
-    const key = cipherType === 'Caesar' ? Math.floor(Math.random() * 25) + 1 : 'KEY';
-    setCipherKey(key);
-    
-    const encrypted = encrypt(msg, { type: cipherType, key });
-    setPlaintext(msg);
-    setCiphertext(encrypted);
-    setBinaryStream(textToBinaryStream(encrypted));
+    // In competition, the sender is just given a message (which is the ciphertext)
+    setMessage(msg);
+    setBinaryStream(textToBinaryStream(msg));
     
     setCurrentIndex(0);
     setErrorIndex(null);
     setIsFinished(false);
     setResult(null);
     setStartTime(null);
-  }, [difficulty, cipherType]);
+  }, [difficulty]);
 
   useEffect(() => {
     reset();
@@ -87,11 +78,11 @@ export default function SenderPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="p-3 bg-primary/10 rounded-2xl">
-            <Lock className="w-8 h-8 text-primary" />
+            <Send className="w-8 h-8 text-primary" />
           </div>
           <div>
             <h1 className="text-4xl font-bold">Sender Practice</h1>
-            <p className="text-gray-400">Encrypted binary transmission training.</p>
+            <p className="text-gray-400">Train your binary transmission speed and rhythm.</p>
           </div>
         </div>
         {!isFinished && (
@@ -113,30 +104,6 @@ export default function SenderPage() {
         )}
       </div>
 
-      {showVisualization && !isFinished && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          className="glass-card p-6 flex flex-col md:flex-row items-center justify-center gap-4 text-xs font-bold uppercase tracking-widest text-gray-500 overflow-hidden"
-        >
-          <div className="flex items-center gap-2 bg-white/5 px-4 py-2 rounded-lg border border-border">
-            <Unlock className="w-3 h-3 text-green-500" /> Plaintext
-          </div>
-          <ArrowRight className="w-4 h-4 hidden md:block" />
-          <div className="flex items-center gap-2 bg-primary/10 px-4 py-2 rounded-lg border border-primary/20 text-primary">
-            <Lock className="w-3 h-3" /> {cipherType} Key: {cipherKey}
-          </div>
-          <ArrowRight className="w-4 h-4 hidden md:block" />
-          <div className="flex items-center gap-2 bg-white/5 px-4 py-2 rounded-lg border border-border">
-            <Lock className="w-3 h-3 text-red-500" /> Ciphertext
-          </div>
-          <ArrowRight className="w-4 h-4 hidden md:block" />
-          <div className="flex items-center gap-2 bg-white/5 px-4 py-2 rounded-lg border border-border">
-            101010 Binary
-          </div>
-        </motion.div>
-      )}
-
       <AnimatePresence mode="wait">
         {!isFinished ? (
           <motion.div
@@ -146,39 +113,29 @@ export default function SenderPage() {
             exit={{ opacity: 0, y: -20 }}
             className="glass-card p-8 space-y-12"
           >
-            <div className="grid md:grid-cols-2 gap-8">
-              <div className="space-y-4">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-gray-500 uppercase tracking-widest flex items-center gap-2">
-                  <Unlock className="w-4 h-4" /> Plaintext
+                  Target Message
                 </span>
-                <div className="text-xl font-mono bg-black/30 p-4 rounded-xl border border-border break-all">
-                  {plaintext}
-                </div>
+                <button onClick={reset} className="text-primary text-sm font-bold hover:underline flex items-center gap-2">
+                  <RefreshCw className="w-4 h-4" /> REGENERATE
+                </button>
               </div>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-primary uppercase tracking-widest flex items-center gap-2">
-                    <Lock className="w-4 h-4" /> Transmitting Ciphertext
-                  </span>
-                  <button onClick={reset} className="text-primary text-sm font-bold hover:underline">
-                    NEW MESSAGE
-                  </button>
-                </div>
-                <div className="text-3xl font-mono tracking-wider break-all bg-primary/10 p-4 rounded-xl border border-primary/20 text-white shadow-[0_0_15px_rgba(59,130,246,0.1)]">
-                  {ciphertext.split('').map((char, i) => {
-                    const charBinaryStart = i * 8;
-                    const isCurrent = currentIndex >= charBinaryStart && currentIndex < charBinaryStart + 8;
-                    const isCompleted = currentIndex >= charBinaryStart + 8;
-                    return (
-                      <span 
-                        key={i} 
-                        className={`${isCompleted ? 'text-primary' : isCurrent ? 'text-white underline decoration-primary decoration-4 underline-offset-8' : 'text-gray-600'}`}
-                      >
-                        {char === ' ' ? '␣' : char}
-                      </span>
-                    );
-                  })}
-                </div>
+              <div className="text-3xl md:text-5xl font-mono tracking-wider break-all bg-black/30 p-6 rounded-xl border border-border">
+                {message.split('').map((char, i) => {
+                  const charBinaryStart = i * 8;
+                  const isCurrent = currentIndex >= charBinaryStart && currentIndex < charBinaryStart + 8;
+                  const isCompleted = currentIndex >= charBinaryStart + 8;
+                  return (
+                    <span 
+                      key={i} 
+                      className={`${isCompleted ? 'text-primary' : isCurrent ? 'text-white underline decoration-primary decoration-4 underline-offset-8' : 'text-gray-600'}`}
+                    >
+                      {char === ' ' ? '␣' : char}
+                    </span>
+                  );
+                })}
               </div>
             </div>
 
@@ -210,13 +167,6 @@ export default function SenderPage() {
                   <Keyboard className="w-4 h-4" />
                   Shortcuts
                 </button>
-                <button 
-                  onClick={() => setShowVisualization(!showVisualization)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all ${showVisualization ? 'bg-primary/10 border-primary text-primary' : 'border-border hover:bg-white/5 text-gray-400'}`}
-                >
-                  <Settings2 className="w-4 h-4" />
-                  Visual
-                </button>
               </div>
             </div>
           </motion.div>
@@ -236,28 +186,9 @@ export default function SenderPage() {
               </div>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-8">
-              <div className="space-y-4">
-                <span className="text-sm font-bold text-gray-500 uppercase">Transformation Summary</span>
-                <div className="space-y-3 bg-white/5 p-6 rounded-xl border border-border font-mono text-sm">
-                  <div className="flex justify-between border-b border-border/50 pb-2">
-                    <span className="text-gray-500">Plaintext:</span>
-                    <span>{plaintext}</span>
-                  </div>
-                  <div className="flex justify-between border-b border-border/50 pb-2">
-                    <span className="text-gray-500">Cipher ({cipherType}):</span>
-                    <span className="text-primary">Key {cipherKey}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Ciphertext:</span>
-                    <span className="text-white">{ciphertext}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-4">
-                <span className="text-sm font-bold text-gray-500 uppercase tracking-widest">Binary Stream (Ciphertext)</span>
-                <BinaryDisplay binaryStream={binaryStream} currentIndex={binaryStream.length} />
-              </div>
+            <div className="space-y-4">
+              <span className="text-sm font-bold text-gray-500 uppercase tracking-widest">Binary Stream Comparison</span>
+              <BinaryDisplay binaryStream={binaryStream} currentIndex={binaryStream.length} />
             </div>
 
             <div className="flex justify-center pt-4">
